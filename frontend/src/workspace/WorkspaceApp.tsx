@@ -1,32 +1,41 @@
-import './workspace.css'
 import { useEffect, useState } from 'react'
+import './workspace.css'
 import { SignInPage } from '../auth/SignInPage'
-import { authConfigured, currentIdentity, watchSignOut, type Identity } from '../auth/supabase-auth'
-import { finishWorkspaceSignIn, startWorkspaceSignIn } from '../auth/workspace-sign-in'
-import { currentOrganizationSlug, organizationAddressError, directoryUrl, workspaceConfig } from './organization-location'
-import { OrganizationShell } from './TenantShell'
+import { authConfigured, signOut, watchIdentity, type Identity } from '../auth/supabase-auth'
+import { appOrigin, workspaceUrl } from './app-location'
+import { AccountProvider } from './AccountContext'
+import { Workspace } from './Workspace'
+import { WorkspaceStatus } from './WorkspaceStatus'
 
-export function WorkspaceApp() {
+export function WorkspaceApp({ confirmation }: { confirmation: boolean }) {
   const [identity, setIdentity] = useState<Identity | null>(null)
   const [loading, setLoading] = useState(authConfigured)
-  const [unavailable, setUnavailable] = useState(false)
   const [error, setError] = useState('')
 
   useEffect(() => {
-    if (organizationAddressError) return
-    let active = true
-    const unwatch = watchSignOut(() => setIdentity(null))
-    finishWorkspaceSignIn().then(currentIdentity).then(
-      async (user) => {
-        if (!active) return
-        if (!user && currentOrganizationSlug && workspaceConfig.routing === 'subdomain') await startWorkspaceSignIn()
-        else setIdentity(user)
-      },
-    ).catch((cause) => { if (active) { setUnavailable(true); setError(cause instanceof Error ? cause.message : 'Sign-in is unavailable.') } }
-    ).finally(() => { if (active) setLoading(false) })
-    return () => { active = false; unwatch() }
-  }, [])
+    let pendingConfirmation = confirmation
+    return watchIdentity(user => {
+      if (pendingConfirmation) {
+        pendingConfirmation = false
+        history.replaceState(null, '', workspaceUrl)
+        setError(user ? '' : 'Your verification link could not sign you in. If you already verified your email, sign in below.')
+      } else if (user) setError('')
+      setIdentity(user)
+      setLoading(false)
+    }, cause => {
+      setError(cause instanceof Error ? cause.message : 'Your session could not be verified. Try again.')
+      setLoading(false)
+    }, () => { setIdentity(null); setLoading(true) })
+  }, [confirmation])
 
-  if (organizationAddressError) return <main className="organization-directory"><h1>Workspace unavailable</h1><p role="alert">{organizationAddressError}</p><a href={directoryUrl}>Your organizations</a></main>
-  return identity ? <OrganizationShell key={identity.id} identity={identity} /> : <><SignInPage loading={loading} unavailable={unavailable} onSignIn={setIdentity} />{error && <div className="workspace-auth-error" role="alert"><p>{error}</p><a className="button secondary" href={directoryUrl}>Return to organizations</a></div>}</>
+  async function endSession() {
+    const notice = await signOut()
+    if (notice) setError(notice)
+  }
+
+  if (identity) return <AccountProvider key={identity.id} userId={identity.id}>
+    <Workspace identity={identity} onSignOut={endSession} />
+  </AccountProvider>
+  if (loading) return <WorkspaceStatus />
+  return <SignInPage homeUrl={appOrigin} sessionError={error} onAttempt={() => setError('')} />
 }

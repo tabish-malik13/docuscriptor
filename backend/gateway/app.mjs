@@ -23,7 +23,8 @@ export async function buildGatewayApp({
   requireSecret(pdfSecret, 'PDF_SERVICE_SECRET')
   if (docxSecret === pdfSecret) throw new Error('Use different secrets for DOCX and PDF services.')
   const authority = tenantAuthority || createTenantAuthority(authOptions)
-  const auth = createAuthorizers({ ...authOptions, resolveTenant: authority.membership, requireOrganizationSlug: organizationOptions.routing === 'path' })
+  const store = documentStore || createSupabaseStore(storageOptions)
+  const auth = createAuthorizers({ ...authOptions, resolveTenant: authority.membership, personalWorkspace: store.personalWorkspace, requireOrganizationSlug: organizationOptions.routing === 'path' })
   const app = createService({ logger })
   app.decorateRequest('subject', null)
   app.decorateRequest('canProcess', false)
@@ -52,11 +53,10 @@ export async function buildGatewayApp({
       return reply.code(429).header('Retry-After', result.ttlInSeconds).send({ message: 'Too many requests. Try again shortly.' })
     }
   })
-  const store = documentStore || createSupabaseStore(storageOptions)
   app.addHook('onClose', async () => store.close())
   app.get('/api/health', async (_request,reply) => {
     if(healthCheck && !await healthCheck()) return reply.code(503).send({status:'unavailable'})
-    return {status:'ok'}
+    return {status:'ok', ...(store.personalWorkspace && {personalWorkspaces:true})}
   })
   registerDocumentRoutes(app, { store, auth, docxService, pdfService, docxSecret, pdfSecret, fetchImpl, processingLimit })
   registerTenantRoutes(app, { store, auth, authority })

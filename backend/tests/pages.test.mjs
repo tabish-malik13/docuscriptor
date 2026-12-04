@@ -9,11 +9,14 @@ test('Pages runs the hosted API without a PC backend or tunnel',async()=>{
  const denied=await handler.fetch(new Request('https://app.pages.dev/api/jobs'),{})
  assert.equal(denied.status,401);assert.equal(denied.headers.get('cache-control'),'no-store')
 })
-test('Pages serves deep organization links and preserves separate editor policy',async()=>{
+test('Pages redirects legacy workspace links and preserves separate editor policy',async()=>{
  const handler=createPagesHandler(options)
  const env={ASSETS:{fetch:async(request)=>new Response(new URL(request.url).pathname,{headers:{'Content-Type':'text/html'}})}}
  const workspace=await handler.fetch(new Request('https://app.pages.dev/org/isolated-org'),env)
- assert.equal(await workspace.text(),'/');assert.ok(workspace.headers.get('content-security-policy').includes('https://identity.invalid'))
+ assert.equal(workspace.status,302)
+ assert.equal(workspace.headers.get('location'),'https://app.pages.dev/?view=workspace')
+ const personal=await handler.fetch(new Request('https://app.pages.dev/?view=workspace'),env)
+ assert.ok(personal.headers.get('content-security-policy').includes('https://identity.invalid'))
  for(const path of ['/editor','/editor.html']) {
   const editor=await handler.fetch(new Request('https://app.pages.dev'+path),env)
   assert.ok(editor.headers.get('content-security-policy').includes("'wasm-unsafe-eval'"));assert.equal(editor.headers.get('x-frame-options'),'DENY')

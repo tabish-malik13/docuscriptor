@@ -1,29 +1,23 @@
-import { accessToken } from '../auth/supabase-auth'
-import { download } from '../shared/download'
-import { currentOrganizationSlug, workspaceConfig } from './organization-location'
+import { accessToken, recheckBrowserSession } from '../auth/supabase-auth'
 
 export class WorkspaceRequestError extends Error {
   constructor(message: string, public status: number) { super(message) }
 }
 
-export async function api(path: string, options: RequestInit = {}, tenantId?: string) {
+export async function api(path: string, options: RequestInit = {}, expectedUserId?: string) {
   const headers = new Headers(options.headers)
-  headers.set('Authorization', 'Bearer ' + await accessToken())
-  if (tenantId) headers.set('X-Tenant-Id', tenantId)
-  if (workspaceConfig.routing === 'path' && currentOrganizationSlug) headers.set('X-Organization-Slug', currentOrganizationSlug)
+  headers.set('Authorization', 'Bearer ' + await accessToken(expectedUserId))
   if (options.body && !headers.has('Content-Type')) headers.set('Content-Type', 'application/json')
   const processing = options.method === 'POST' && ['/api/docx/generate','/api/pdf/convert','/api/templates'].includes(path)
-  const response = await fetch(path, { ...options, headers, signal: options.signal ?? AbortSignal.timeout(processing ? 150_000 : 40_000) })
+  const deadline = AbortSignal.timeout(processing ? 150_000 : 40_000)
+  const signal = options.signal ? AbortSignal.any([options.signal, deadline]) : deadline
+  const response = await fetch(path, { ...options, headers, signal })
   if (!response.ok) {
+    if (response.status === 401) recheckBrowserSession()
     const body = await response.json().catch(() => ({}))
     throw new WorkspaceRequestError(body.message || 'The workspace request failed. Try again.', response.status)
   }
   return response
-}
-
-export async function downloadSaved(path: string, name: string, tenantId?: string) {
-  const response = await api(path, {}, tenantId)
-  download(await response.blob(), name)
 }
 
 export function encode(file: File) {

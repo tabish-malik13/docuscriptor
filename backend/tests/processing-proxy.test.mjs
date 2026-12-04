@@ -8,7 +8,7 @@ test('processor wakes before the single processing POST and receives verified sc
  const result=await forwardProcessing(new Request('https://app.pages.dev/api/pdf/convert',{method:'POST',body:'{}'}),identity,{
   origin:'https://isolated.onrender.com',now:()=>time,wait:async(ms)=>{time+=ms},fetchImpl:async(url,options)=>{
    if(url.endsWith('/api/health')){health++;assert.equal(options.headers.Authorization,undefined);return health===1?new Response('Waking',{status:503}):Response.json({status:'ok'})}
-   posts++;assert.equal(options.headers.Authorization,'Bearer isolated-token');assert.equal(options.headers['X-Tenant-Id'],'isolated-tenant');assert.equal(options.headers.Cookie,undefined);assert.equal(options.redirect,'manual')
+   posts++;assert.equal(options.headers.Authorization,'Bearer isolated-token');assert.equal(options.headers['X-Tenant-Id'],undefined);assert.equal(options.headers['X-Organization-Slug'],undefined);assert.equal(options.headers.Cookie,undefined);assert.equal(options.redirect,'manual')
    return new Response('%PDF-1.7',{headers:{'Content-Type':'application/pdf','X-Document-Id':'isolated-id','Set-Cookie':'unwanted=value'}})
   },
  })

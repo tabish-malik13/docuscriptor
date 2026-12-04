@@ -29,9 +29,11 @@ export function createSupabaseStore({
       const result = await response.json().catch(() => null)
       if (['PGRST202','PGRST205','42P01','42883'].includes(result?.code)) throw problem(503, 'Apply the Supabase document storage migration before using the workspace.')
       if (response.status === 401) throw problem(401, 'Your session is invalid or expired.')
-      if (response.status === 403 || result?.code === '42501') throw problem(403, 'Your organization permissions do not allow this storage operation.')
+      if (result?.code === 'P0002') throw problem(404, 'The template or invitation is unavailable.')
+      if (result?.code === '22023') throw problem(400, 'Check the template sharing details.')
+      if (response.status === 403 || result?.code === '42501') throw problem(403, 'Your account does not have access to this storage operation.')
       if (response.status === 404) throw problem(404, 'Stored document not found.')
-      if (result?.code === '23514') throw problem(409, ['Free storage budget reached','Organization storage limit reached','Organization record limit reached','Wait for processing to finish','File deletion is not complete','Document reservation expired'].includes(result.message) ? result.message + '.' : 'The document could not be saved within its storage reservation.')
+      if (result?.code === '23514') throw problem(409, ['Free storage budget reached','Organization storage limit reached','Organization record limit reached','Wait for processing to finish','File deletion is not complete','Document reservation expired','Too many pending invitations','The recipient has started saving this template'].includes(result.message) ? result.message + '.' : 'The document could not be saved within its storage reservation.')
       if (response.status === 409 || result?.error === 'Duplicate' || result?.code === 'Duplicate' || result?.statusCode === '409') throw problem(409, 'A file already exists at this document address.')
       throw problem(503, 'Cloud document storage could not complete the request.')
     }
@@ -43,6 +45,9 @@ export function createSupabaseStore({
     const rpc = async (action, data) => (await request(token, '/rest/v1/rpc/ds_document_command', { method: 'POST', body: { p_tenant_id: tenantId, p_action: action, p_data: data } })).json()
     const rows = async (filter) => (await request(token, '/rest/v1/ds_documents?select=*&tenant_id=eq.' + tenantId + '&' + filter)).json()
     const row = async (type, id) => (await rows('record_type=eq.' + type + '&id=eq.' + id + '&limit=1'))[0]
+    const share = async (action, { template, invitation, email } = {}) => (await request(token, '/rest/v1/rpc/ds_template_share', {
+      method: 'POST', body: { p_action: action, p_template: template, p_invite: invitation, p_email: email },
+    })).json()
     const download = async (record) => {
       const bytes = await readArtifact(await request(token, '/storage/v1/object/authenticated/ds-documents/' + record.object_key))
       if (record.sha256 && checksum(bytes) !== record.sha256) throw problem(502, 'The stored document checksum does not match. The file was not returned.')
@@ -89,11 +94,40 @@ export function createSupabaseStore({
         catch (error) { try { await rpc('fail', { id:record.id,error:'Template upload did not finish. Delete this record and retry.' }) } catch { /* Preserve the original failure; reservations remain charged. */ } throw error }
       },
       deleteTemplate: (_tenant,id) => remove('template',id),
+      shares: share,
+      async acceptTemplate(invitation) {
+        const source = await share('claim', { invitation })
+        if (source.ready) return { ...source, saved: true }
+        let bytes
+        try { bytes = await download(source) }
+        catch (error) {
+          const completed = await share('claim', { invitation })
+          if (completed.ready) return { ...completed, saved: true }
+          throw error
+        }
+        const record = await rpc('reserve_template', { id: invitation, name: source.name, fields: source.fields, source: source.name, kind: 'DOCX' })
+        if (record.status !== 'ready') {
+          try { await complete(record, bytes) }
+          catch (error) {
+            // Another tab can finish the same claim. Check the committed record before retrying.
+            const saved = await row('template', invitation)
+            if (saved?.status !== 'ready' || saved.sha256 !== checksum(bytes)) throw error
+          }
+        }
+        return { ...await share('finish', { invitation }), saved: true }
+      },
+
 
     }
   }
   return {
     close() {},
+    async personalWorkspace(token) {
+      return (await request(token, '/rest/v1/rpc/ds_personal_workspace', { method: 'POST', body: {} })).json()
+    },
+    async endSession(token) {
+      await (await request(token, '/rest/v1/rpc/ds_end_personal_session', { method: 'POST', body: {} })).body?.cancel()
+    },
     forRequest: (identity) => scope(identity),
     legacySummary: () => ({ jobs: 0, templates: 0 }),
     importLegacy() { throw problem(410, 'Local archive imports are not supported.') },

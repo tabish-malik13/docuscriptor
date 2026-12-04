@@ -1,15 +1,21 @@
-import { useState, type FormEvent } from 'react'
-import { ArrowUpRight, Download, LayoutTemplate, Trash2 } from 'lucide-react'
+import { useEffect, useRef, useState, type FormEvent } from 'react'
+import { ArrowUpRight, Download, LayoutTemplate, Share2, Trash2, X } from 'lucide-react'
 import { encode } from './api'
-import { useTenantApi } from './TenantContext'
+import { useAccountApi } from './AccountContext'
+import { TemplateInvitations, TemplateShares } from './TemplateShares'
 import type { Template } from './starter-templates'
 
-export function TemplatesPage({ templates, canProcess, currentUserId, onSelect, onChange }: {
-  templates: Template[]; canProcess: boolean; currentUserId: string; onSelect: (template: Template) => void; onChange: () => void
+export function TemplatesPage({ templates, canProcess, onSelect, onChange }: {
+  templates: Template[]; canProcess: boolean; onSelect: (template: Template) => void; onChange: () => void
 }) {
-  const { api, downloadSaved, tenant } = useTenantApi()
+  const { api, downloadSaved } = useAccountApi()
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
+  const [sharing, setSharing] = useState<Template>()
+  const dialog = useRef<HTMLDialogElement>(null)
+  useEffect(() => {
+    if (sharing && !dialog.current?.open) dialog.current?.showModal()
+  }, [sharing])
   async function run(work: () => Promise<void>) {
     if (busy) return
     setError(''); setBusy(true)
@@ -28,9 +34,10 @@ export function TemplatesPage({ templates, canProcess, currentUserId, onSelect, 
     })
   }
   return <>
+    <TemplateInvitations onAccept={onChange} />
     {canProcess && <form className="panel workflow-form template-upload" onSubmit={save}>
       <h2>Save a Word template</h2>
-      <p className="form-note">Upload a DOCX with fields such as {'{customer_name}'} or {'{{customer_name}}'}. Repeating rows can use sections such as {'{{#items}}'}…{'{{/items}}'}. Saved templates are shared with members of this organization.</p>
+      <p className="form-note">Upload a DOCX with fields such as {'{customer_name}'} or {'{{customer_name}}'}. Repeating rows can use sections such as {'{{#items}}'}…{'{{/items}}'}. Saved templates appear in your personal library.</p>
       <fieldset disabled={busy}>
         <label className="field">Template name<input name="name" required maxLength={120} /></label>
         <label className="field">Word template<input name="file" type="file" accept=".docx" required /></label>
@@ -45,12 +52,23 @@ export function TemplatesPage({ templates, canProcess, currentUserId, onSelect, 
       </button>
       {template.saved && <div className="template-actions">
         <button className="button secondary" disabled={busy} onClick={() => { void run(() => downloadSaved('/api/templates/' + template.id + '/download', template.name + '.docx')) }}><Download size={15} /> Download</button>
-        {canProcess && (template.createdBy === currentUserId || tenant.role === 'owner' || tenant.role === 'admin') && <button className="icon-button" disabled={busy} aria-label={'Delete template ' + template.name} onClick={() => {
+        <button className="button secondary" type="button" aria-label={'Share ' + template.name}
+          onClick={() => setSharing(template)}><Share2 size={15} /> Share</button>
+        {canProcess && <button className="icon-button" disabled={busy} aria-label={'Delete template ' + template.name} onClick={() => {
           if (window.confirm('Delete this saved template? Existing generated documents will remain.')) void run(async () => {
             await api('/api/templates/' + template.id, { method: 'DELETE' }); onChange()
           })
         }}><Trash2 size={16} /></button>}
       </div>}
     </div>)}</div>
+    <dialog ref={dialog} className="dialog template-share-dialog" aria-labelledby="share-title"
+      onClose={() => setSharing(undefined)} onClick={event => { if (event.target === event.currentTarget) dialog.current?.close() }}>
+      {sharing && <div className="dialog-body">
+        <div className="dialog-heading"><h2 id="share-title">Share {sharing.name}</h2>
+          <button className="icon-button" aria-label="Close sharing" onClick={() => dialog.current?.close()}><X size={18} /></button>
+        </div>
+        <TemplateShares id={sharing.id} name={sharing.name} />
+      </div>}
+    </dialog>
   </>
 }

@@ -1,3 +1,4 @@
+import { problem } from '../../shared/problems.mjs'
 import { processingRoles, adminRoles, uuidPattern } from './tenant-authority.mjs'
 
 export function createAuthorizers({
@@ -5,6 +6,7 @@ export function createAuthorizers({
   publishableKey = process.env.SUPABASE_PUBLISHABLE_KEY || process.env.VITE_SUPABASE_PUBLISHABLE_KEY,
   fetchImpl = fetch,
   resolveTenant,
+  personalWorkspace,
   requireOrganizationSlug = false,
 } = {}) {
   if (publishableKey && !/^sb_publishable_[A-Za-z0-9_-]+$/.test(publishableKey)) {
@@ -53,6 +55,13 @@ export function createAuthorizers({
   async function requireTenant(request, reply) {
     await requireIdentity(request, reply)
     if (reply.sent) return
+    if (personalWorkspace && request.headers['x-tenant-id'] === undefined) {
+      try { request.tenantId = await personalWorkspace(request.accessToken) }
+      catch (error) { if (error.statusCode === 403) throw problem(401, 'Your session has ended. Sign in again.'); throw error }
+      request.tenantRole = 'owner'
+      request.canProcess = true
+      return
+    }
     if (requireOrganizationSlug && !request.organizationSlug) {
       return reply.code(400).send({ message: 'Open an organization workspace before accessing its documents.' })
     }
@@ -77,6 +86,10 @@ export function createAuthorizers({
     if (!adminRoles.has(request.tenantRole)) return reply.code(403).send({ message: 'Tenant administrator access is required.' })
   }
   async function recheckProcessing(request) {
+    if (personalWorkspace && request.headers['x-tenant-id'] === undefined) {
+      if (await personalWorkspace(request.accessToken) !== request.tenantId) throw problem(403, 'Workspace authorization changed.')
+      return
+    }
     const role = await resolveTenant(request.accessToken, request.tenantId, request.subject, request.organizationSlug)
     if (!processingRoles.has(role)) {
       const error = new Error('Your tenant processing permission has changed.')

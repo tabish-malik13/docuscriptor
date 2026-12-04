@@ -5,7 +5,7 @@ import {
   ArrowLeft, Bell, ChevronRight, CircleHelp, FilePenLine, FileText,
   LogOut, Menu, Search, X,
 } from 'lucide-react'
-import { signOut, type Identity } from '../auth/supabase-auth'
+import { type Identity } from '../auth/supabase-auth'
 import { Brand } from '../shared/Brand'
 import { ActivityTable } from './ActivityTable'
 import { DocumentWorkflow } from './DocumentWorkflow'
@@ -13,17 +13,14 @@ import { OverviewPage } from './OverviewPage'
 import type { Activity } from './activity'
 import { actions, readView, views, supportedView, type View } from './navigation'
 import { templates as starters, savedTemplate, type SavedTemplate, type Template } from './starter-templates'
-import { roleLabels, useTenantApi } from './TenantContext'
-import { TenantAccessPage } from './TenantAccessPage'
-import { directoryUrl } from './organization-location'
+import { useAccountApi } from './AccountContext'
 import { TemplatesPage } from './TemplatesPage'
 
 type Dialog = 'search' | 'notifications' | 'new'
 
-export function Workspace({ identity: user, canSwitchOrganization }: { identity: Identity; canSwitchOrganization: boolean }) {
-  const { api, tenant, onChange: onTenantChange } = useTenantApi()
-  const identity = { ...user, role: roleLabels[tenant.role], canProcess: tenant.role !== 'viewer' }
-  const canAdmin = tenant.role === 'owner' || tenant.role === 'admin'
+export function Workspace({ identity: user, onSignOut }: { identity: Identity; onSignOut: () => Promise<void> }) {
+  const { api } = useAccountApi()
+  const identity = { ...user, canProcess: true }
   const [view, setView] = useState(readView)
   const [dialog, setDialog] = useState<Dialog | null>(null)
   const [query, setQuery] = useState('')
@@ -120,9 +117,8 @@ export function Workspace({ identity: user, canSwitchOrganization }: { identity:
     generate: 'Combine a Word template with runtime values to create an editable document.',
     convert: 'Turn Word documents and HTML files into shareable PDFs.',
     templates: 'Choose a starter layout and make it your own with runtime values.',
-    activity: processingEnabled ? 'Review saved documents and processing history for your account.' : 'Upload and download documents shared with your organization.',
-    account: 'Review your identity and the permissions assigned to your organization membership.',
-    team: 'Manage organization members, invitations, ownership, and access history.',
+    activity: processingEnabled ? 'Review saved documents and processing history for your account.' : 'Upload and download your saved documents.',
+    account: 'Review your sign-in details.',
   }
 
   return (
@@ -131,21 +127,17 @@ export function Workspace({ identity: user, canSwitchOrganization }: { identity:
       {sidebar && <button className="sidebar-backdrop" aria-label="Close navigation" onClick={() => setSidebar(false)} />}
       <aside id="workspace-navigation" className={'sidebar' + (sidebar ? ' open' : '')}>
         <button className="brand-link" aria-label="DocuScripter overview" onClick={() => go('overview')}><Brand /></button>
-        <div className="workspace-card">
-          <span className="workspace-mark">D</span><div><strong>{tenant.name}</strong><small>Organization workspace</small></div>
-        </div>
         <nav aria-label="Workspace navigation">
           <div className="nav-group"><span className="label">WORKSPACE</span>
             {(['overview', 'generate', 'convert'] as const).filter(supportedView).map(nav)}
             <a className="nav-item" href="/editor.html" target="_blank" rel="noopener"><FilePenLine size={18} strokeWidth={1.8} /> DOCX editor <span className="sr-only">(opens in a new tab)</span></a>
           </div>
-          <div className="nav-group"><span className="label">LIBRARY</span>{(['templates', 'activity'] as const).filter(supportedView).map(nav)}{canAdmin && nav('team')}</div>
+          <div className="nav-group"><span className="label">LIBRARY</span>{(['templates', 'activity'] as const).filter(supportedView).map(nav)}</div>
         </nav>
         <div className="sidebar-bottom">
-          {canSwitchOrganization && <a className="nav-item" href={directoryUrl}>Switch organization</a>}
           <button className="nav-item help-link" onClick={() => go('account')}><CircleHelp size={18} strokeWidth={1.8} /> Workspace access</button>
           <button className="account-chip" onClick={() => go('account')}><span className="avatar">{initials}</span>
-            <span><strong>{identity.name}</strong><small>{identity.role}</small></span><ChevronRight size={15} className="account-chevron" />
+            <span><strong>{identity.name}</strong>{identity.email !== identity.name && <small>{identity.email}</small>}</span><ChevronRight size={15} className="account-chevron" />
           </button>
         </div>
       </aside>
@@ -173,21 +165,15 @@ export function Workspace({ identity: user, canSwitchOrganization }: { identity:
             {view === 'activity' && <>
               {cloudFilesEnabled && <FileUpload onChange={onDataChange} />}
               <div className="section-heading"><span>{items.length} {processingEnabled ? 'jobs' : 'documents'} loaded</span><button className="button secondary" disabled={loadingData} onClick={onDataChange}>Refresh</button></div>
-              <div className="panel"><ActivityTable items={items} onChange={identity.canProcess ? onDataChange : undefined} currentUserId={identity.id} /></div>
+              <div className="panel"><ActivityTable items={items} onChange={identity.canProcess ? onDataChange : undefined} /></div>
               {nextOffset !== null && <button className="button secondary load-more" disabled={loadingMore || loadingData} onClick={() => { void loadMore() }}>{loadingMore ? 'Loading…' : 'Load more'}</button>}
             </>}
-            {view === 'templates' && <TemplatesPage templates={templates} currentUserId={identity.id} canProcess={identity.canProcess} onSelect={(template) => go('generate', template)} onChange={onDataChange} />}
-            {view === 'team' && (canAdmin ? <TenantAccessPage /> : <p className="form-note">Organization administrator access is required.</p>)}
+            {view === 'templates' && <TemplatesPage templates={templates} canProcess={identity.canProcess} onSelect={(template) => go('generate', template)} onChange={onDataChange} />}
             {view === 'account' && <section className="panel account-panel">
               <div className="form-heading"><span className="avatar">{initials}</span><div><h2>{identity.name}</h2><p>{identity.email || 'Workspace account'}</p></div></div>
-              <dl><dt>Organization</dt><dd>{tenant.name}</dd><dt>Organization role</dt><dd>{identity.role}</dd><dt>Document processing</dt><dd>{!processingEnabled ? 'Not supported in this version' : identity.canProcess ? 'Allowed' : 'View only'}</dd><dt>Identity provider</dt><dd>Supabase Auth</dd></dl>
+              <dl><dt>Identity provider</dt><dd>Supabase Auth</dd></dl>
               {accountError && <p className="error-box" role="alert">{accountError}</p>}
-              <button className="button secondary" onClick={() => {
-                if (window.confirm('Leave this organization? You will lose access to its documents and templates.')) {
-                  void api('/api/tenant/leave', { method: 'POST' }).then(onTenantChange).catch((cause) => setAccountError(cause instanceof Error ? cause.message : 'Could not leave the organization.'))
-                }
-              }}>Leave organization</button>
-              <button className="button secondary" onClick={() => { void signOut().catch(() => setAccountError('Sign-out failed. Please try again.')) }}><LogOut size={17} /> Sign out</button>
+              <button className="button secondary" onClick={() => { void onSignOut().catch(() => setAccountError('Sign-out failed. Please try again.')) }}><LogOut size={17} /> Sign out</button>
             </section>}
           </>}
           <footer className="workspace-footer"><span>DocuScripter</span></footer>

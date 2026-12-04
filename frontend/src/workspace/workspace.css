@@ -213,3 +213,16 @@ fieldset { border: 0; padding: 0; margin: 0; min-width: 0; }
 .workspace-address span { padding: 0 12px; color: var(--muted); font-size: 12px; white-space: nowrap; }
 .workspace-auth-error { position: fixed; bottom: 15px; left: 15px; right: 15px; padding: 15px; border: 1px solid #efd4d9; border-radius: 10px; background: #fff2f4; display: flex; gap: 15px; align-items: center; z-index: 20; }
 @media(max-width:590px) { .organization-directory { padding: 20px 16px; } .directory-header { align-items: flex-start; margin-bottom: 32px; } .directory-header > div { flex-direction: column; align-items: flex-end; gap: 10px; } .workspace-address { flex-wrap: wrap; } .workspace-address span { padding: 9px 12px; } }
+
+.template-sharing { display: grid; gap: 16px; }
+.template-sharing form { display: grid; gap: 10px; justify-items: start; }
+.template-sharing form .field { width: 100%; }
+.template-share-list { list-style: none; margin: 0; padding: 0; }
+.template-share-list li { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 12px; }
+.template-share-list li + li { border-top: 1px solid var(--border); }
+.template-share-list li > div { flex: 1 1 160px; min-width: 0; overflow-wrap: anywhere; }
+.template-share-list strong, .template-share-list small { display: block; }
+.template-share-list small { margin-top: 4px; color: var(--muted); }
+
+.spin { animation: spin .8s linear infinite; }
+@keyframes spin { to { transform: rotate(360deg); } }

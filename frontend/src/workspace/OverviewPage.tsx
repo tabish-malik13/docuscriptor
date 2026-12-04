@@ -12,7 +12,7 @@ export function OverviewPage({ items, navigate, openNewDocument }: {
 }) {
   return <>
             <div className="page-heading">
-              <div><div className="overview-label"><span /> DOCUMENT WORKSPACE</div><h1>Workspace overview</h1><p>{processingEnabled ? 'Create, convert, and manage your documents in one place.' : 'Edit Word documents and manage your organization’s private files.'}</p></div>
+              <div><div className="overview-label"><span /> DOCUMENT WORKSPACE</div><h1>Workspace overview</h1><p>{processingEnabled ? 'Create, convert, and manage your documents in one place.' : 'Edit Word documents and manage your private files.'}</p></div>
               <div className="heading-actions">
                 <a className="button secondary" href="/editor.html" target="_blank" rel="noopener"><FilePenLine size={16} /> Edit DOCX <span className="sr-only">(opens in a new tab)</span></a>
                 {processingEnabled ? <button className="button primary" onClick={() => openNewDocument()}><Plus size={18} /> New document</button> : <button className="button primary" onClick={() => navigate('activity')}><Plus size={18} /> Upload document</button>}
@@ -21,7 +21,7 @@ export function OverviewPage({ items, navigate, openNewDocument }: {
             <section className="hero" aria-labelledby="hero-title">
               <div className="hero-content"><span className="hero-label"><Sparkles size={13} /> {processingEnabled ? 'DOCUMENT AUTOMATION' : 'YOUR ORGANIZATION’S DOCUMENTS'}</span>
                 <h2 id="hero-title">{processingEnabled ? <>From data to finished<br className="desktop-break" /> documents.</> : <>Your documents.<br />One shared workspace.</>}</h2>
-                <p>{processingEnabled ? 'Fill a Word template with your data or convert a file to PDF.' : 'Create and edit DOCX files in your browser, then save them to your organization’s private library.'}</p>
+                <p>{processingEnabled ? 'Fill a Word template with your data or convert a file to PDF.' : 'Create and edit DOCX files in your browser, then save them to your private library.'}</p>
                 <button className="hero-link" onClick={() => navigate(processingEnabled ? 'generate' : 'activity')}>{processingEnabled ? 'Start generating' : 'Open documents'} <ArrowRight size={16} /></button>
               </div>
               <DocumentFlowIllustration />

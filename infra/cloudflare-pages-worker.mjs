@@ -25,8 +25,8 @@ export function createPagesHandler({ supabaseOrigin, publishableKey, fetchImpl =
         return new Response(result.body,{status:result.status,headers})
       }
       if (url.pathname === '/org' || url.pathname.startsWith('/org/')) {
-        url.pathname = '/'
-        response = await env.ASSETS.fetch(new Request(url, request))
+        const target = new URL('/?view=workspace', url.origin)
+        return Response.redirect(target, 302)
       } else response = await env.ASSETS.fetch(request)
       const headers = new Headers(response.headers)
       headers.set('Content-Security-Policy', ['/editor.html','/editor'].includes(url.pathname) ? editorPolicy : workspacePolicy)

@@ -1,15 +1,10 @@
 import { forwardProcessing, processingOrigin } from './processing-proxy.mjs'
-// Serverless gateway: organization management and private files only.
-// Processing services remain separately deployable and are deliberately not called here.
+// The hosted gateway verifies browser sessions before using private storage or Render.
 import { Buffer } from 'node:buffer'
-import { createTenantAuthority, uuidPattern } from './tenant-authority.mjs'
+import { uuidPattern } from './tenant-authority.mjs'
 import { createSupabaseStore } from './supabase-store.mjs'
-import { validOrganizationSlug } from '../../shared/organization-url.mjs'
 import { problem } from '../../shared/problems.mjs'
 
-const admin = new Set(['owner','admin'])
-const operator = new Set(['owner','admin','operator'])
-const roles = new Set(['owner','admin','operator','viewer'])
 const json = (data,status=200) => Response.json(data,{status,headers:{'Cache-Control':'no-store','X-Content-Type-Options':'nosniff'}})
 async function readBytes(request,max) {
   if (Number(request.headers.get('content-length'))>max) throw problem(413,'This file is too large. Upload a file of 4 MB or smaller.')
@@ -27,9 +22,8 @@ async function body(request) {
 }
 function text(value,max) { if(typeof value!=='string'||!value.trim()||value.length>max)throw problem(400,'Check the required name and fields.');return value.trim() }
 function uuid(value) { if(typeof value!=='string'||!uuidPattern.test(value))throw problem(400,'Invalid record identifier.');return value.toLowerCase() }
-export function createHostedApi({supabaseOrigin,publishableKey,fetchImpl=fetch,authority,store,processorOrigin}={}) {
+export function createHostedApi({supabaseOrigin,publishableKey,fetchImpl=fetch,store,processorOrigin}={}) {
   const processor = processingOrigin(processorOrigin)
-  authority ||= createTenantAuthority({supabaseUrl:supabaseOrigin,publishableKey,fetchImpl})
   store ||= createSupabaseStore({supabaseUrl:supabaseOrigin,publishableKey,fetchImpl})
   return async function hostedApi(request) {
     const path=new URL(request.url).pathname,method=request.method
@@ -45,33 +39,23 @@ export function createHostedApi({supabaseOrigin,publishableKey,fetchImpl=fetch,a
         user=await response.json()
       } catch(error) { if(error.statusCode)throw error;console.warn('Identity lookup unavailable',{name:error.name,providerStatus:error.providerStatus,illegalInvocation:!!error.message?.includes('Illegal invocation')});throw problem(503,'Authentication is temporarily unavailable.') }
       if(!user||user.is_anonymous||user.aud!=='authenticated'||!uuidPattern.test(user.id)||!user.email_confirmed_at||typeof user.email!=='string'||!user.email)throw problem(403,'A verified account is required.')
-      const identity={subject:user.id,accessToken:token,email:user.email.toLowerCase(),tenantId:null,tenantRole:null}
-      if(path==='/api/organizations') {
-        if(method==='GET')return json({items:await authority.list(token,user.id)})
-        if(method==='POST') {
-          const data=await body(request)
-          if(!validOrganizationSlug(data.slug))throw problem(400,'Choose a valid organization workspace address.')
-          return json(await authority.create(token,text(data.name,120),data.slug),201)
-        }
+      if(path==='/api/auth/sign-out'&&method==='POST') {
+        await store.endSession(token)
+        return new Response(null,{status:204})
       }
-      if(path==='/api/invitations'&&method==='GET')return json({items:await authority.invitations(token,null,identity.email)})
-      const accept=/^\/api\/invitations\/([^/]+)\/accept$/.exec(path)
-      if(accept&&method==='POST')return json({tenantId:await authority.accept(token,uuid(accept[1]))})
-      if(path==='/api/personal-records'&&method==='GET')return json({jobs:0,templates:0})
-      identity.tenantId=uuid(request.headers.get('x-tenant-id'))
-      const slug=request.headers.get('x-organization-slug')
-      if(!validOrganizationSlug(slug))throw problem(400,'Open an organization workspace first.')
-      identity.tenantRole=await authority.membership(token,identity.tenantId,user.id,slug)
-      if(!identity.tenantRole)throw problem(403,'You do not have access to this organization.')
-      identity.canProcess=operator.has(identity.tenantRole)
-      const requireAdmin=()=>{if(!admin.has(identity.tenantRole))throw problem(403,'Organization administrator access is required.')}
-      const requireOperator=()=>{if(!identity.canProcess)throw problem(403,'Your organization role cannot change saved files.')}
+      let tenantId
+      try { tenantId=await store.personalWorkspace(token) }
+      catch(error) { if(error.statusCode===403) throw problem(401,'Your session has ended. Sign in again.');throw error }
+      const identity={subject:user.id,accessToken:token,email:user.email.toLowerCase(),tenantId}
+      if(path==='/api/auth/session'&&method==='GET') {
+        const name=typeof user.user_metadata?.full_name==='string'&&user.user_metadata.full_name.trim()
+        return json({id:user.id,name:name||user.email,email:identity.email})
+      }
       const db=store.forRequest(identity)
       if(['/api/docx/generate','/api/pdf/convert','/api/templates'].includes(path)&&method==='POST') {
-        requireOperator()
         if(!processor)throw problem(501,'Document generation, template processing, and PDF conversion are not supported in this hosted version.')
         const payload=await readBytes(request,6*1024*1024)
-        return forwardProcessing(new Request(request.url,{method:'POST',headers:{'Content-Type':'application/json'},body:payload}),{...identity,organizationSlug:slug},{origin:processor,fetchImpl})
+        return forwardProcessing(new Request(request.url,{method:'POST',headers:{'Content-Type':'application/json'},body:payload}),identity,{origin:processor,fetchImpl})
       }
       if(path==='/api/jobs'&&method==='GET') {
         const offset=new URL(request.url).searchParams.get('offset')||'0'
@@ -80,7 +64,6 @@ export function createHostedApi({supabaseOrigin,publishableKey,fetchImpl=fetch,a
         return json({items,nextOffset:items.length===50?Number(offset)+50:null})
       }
       if(path==='/api/files'&&method==='POST') {
-        requireOperator()
         let name
         try{name=decodeURIComponent(request.headers.get('x-file-name')||'')}catch{throw problem(400,'Invalid filename.')}
         name=text(name,200)
@@ -94,8 +77,7 @@ export function createHostedApi({supabaseOrigin,publishableKey,fetchImpl=fetch,a
       if(document) {
         const [,type,rawId,download]=document,id=uuid(rawId)
         if(method==='DELETE'&&!download) {
-          requireOperator()
-          const removed=await (type==='jobs'?db.deleteJob(identity.tenantId,id):db.deleteTemplate(identity.tenantId,id))
+            const removed=await (type==='jobs'?db.deleteJob(identity.tenantId,id):db.deleteTemplate(identity.tenantId,id))
           if(!removed)throw problem(404,'Document not found.')
           return new Response(null,{status:204,headers:{'Cache-Control':'no-store'}})
         }
@@ -109,28 +91,22 @@ export function createHostedApi({supabaseOrigin,publishableKey,fetchImpl=fetch,a
         }
         if(method==='GET'&&type==='jobs') {const record=await db.job(identity.tenantId,id);if(!record)throw problem(404,'Document not found.');return json(record)}
       }
-      if(path==='/api/tenant/membership'&&method==='GET')return json({role:identity.tenantRole,userId:user.id})
-      if(path==='/api/tenant'&&method==='PATCH') {requireAdmin();await authority.rename(token,identity.tenantId,text((await body(request)).name,120));return new Response(null,{status:204})}
-      if(path==='/api/tenant/leave'&&method==='POST') {await authority.setRole(token,identity.tenantId,user.id,null);return new Response(null,{status:204})}
-      if(path==='/api/tenant/members'&&method==='GET') {requireAdmin();return json({items:await authority.members(token,identity.tenantId)})}
-      const member=/^\/api\/tenant\/members\/([^/]+)$/.exec(path)
-      if(member&&['PATCH','DELETE'].includes(method)) {
-        requireAdmin();const role=method==='DELETE'?null:(await body(request)).role
-        if(role!==null&&!roles.has(role))throw problem(400,'Choose a valid organization role.')
-        await authority.setRole(token,identity.tenantId,uuid(member[1]),role);return new Response(null,{status:204})
-      }
-      if(path==='/api/tenant/invitations') {
-        requireAdmin()
-        if(method==='GET')return json({items:await authority.invitations(token,identity.tenantId)})
-        if(method==='POST') {
-          const data=await body(request),email=text(data.email,254)
-          if(!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)||!['admin','operator','viewer'].includes(data.role))throw problem(400,'Check the invitation email and role.')
-          return json({id:await authority.invite(token,identity.tenantId,email,data.role)},201)
+      const share=/^\/api\/templates\/([^/]+)\/shares(?:\/([^/]+))?$/.exec(path)
+      if(share) {
+        const template=uuid(share[1])
+        if(method==='GET'&&!share[2]) return json({items:await db.shares('list',{template})})
+        if(method==='POST'&&!share[2]) {
+          const email=text((await body(request)).email,254).toLowerCase()
+          return json(await db.shares('invite',{template,email}),201)
+        }
+        if(method==='DELETE'&&share[2]) {
+          await db.shares('revoke',{template,invitation:uuid(share[2])})
+          return new Response(null,{status:204})
         }
       }
-      const invitation=/^\/api\/tenant\/invitations\/([^/]+)$/.exec(path)
-      if(invitation&&method==='DELETE') {requireAdmin();await authority.revoke(token,identity.tenantId,uuid(invitation[1]));return new Response(null,{status:204})}
-      if(path==='/api/tenant/audit'&&method==='GET') {requireAdmin();return json({items:await authority.audit(token,identity.tenantId)})}
+      if(path==='/api/template-invitations'&&method==='GET')return json({items:await db.shares('inbox')})
+      const claim=/^\/api\/template-invitations\/([^/]+)\/accept$/.exec(path)
+      if(claim&&method==='POST')return json(await db.acceptTemplate(uuid(claim[1])),201)
       throw problem(404,'This workspace operation is unavailable.')
     }catch(error){return json({message:error.publicMessage||'The workspace request could not be completed.'},error.statusCode||500)}
   }

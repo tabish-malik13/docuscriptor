@@ -27,7 +27,7 @@ export async function forwardProcessing(request,identity,{origin,fetchImpl=fetch
   let response
   try {
     response=await fetchImpl(target+new URL(request.url).pathname,{method:'POST',redirect:'manual',signal:AbortSignal.timeout(50_000),
-      headers:{Authorization:'Bearer '+identity.accessToken,'Content-Type':'application/json','X-Tenant-Id':identity.tenantId,'X-Organization-Slug':identity.organizationSlug},body:request.body,duplex:'half'})
+      headers:{Authorization:'Bearer '+identity.accessToken,'Content-Type':'application/json'},body:request.body,duplex:'half'})
   }catch{throw problem(503,'The processing request could not finish. Check Activity before submitting again.')}
   if(response.status>=300&&response.status<400){await response.body?.cancel();throw problem(502,'The processor address redirected. Check its configuration.')}
   const type=response.headers.get('content-type')||''

@@ -1,12 +1,12 @@
 # Cloud-only deployment on the free tiers
 
-Live frontend: **https://docuscriptor.pages.dev**. Organizations use `/org/<slug>`. Processing gateway: **https://docuscripter-processing.onrender.com**. Both hosts deploy source from `codex/render-processing`; Render auto-deploy is off.
+Live frontend: **https://docuscriptor.pages.dev**. Personal workspaces open at `/?view=workspace`. Processing gateway: **https://docuscripter-processing.onrender.com**. Both hosts deploy source from `codex/render-processing`; Render auto-deploy is off.
 
 | Component | Host |
 | --- | --- |
 | React workspace and browser DOCX editor | Cloudflare Pages |
-| Verified API gateway for organizations and files | Pages Worker |
-| Identity and organization memberships | Supabase Auth and Postgres |
+| Verified API gateway for accounts, template sharing, and files | Pages Worker |
+| Identity and private account partitions | Supabase Auth and Postgres |
 | Document metadata | Supabase Postgres `ds_documents`, with RLS |
 | Private DOCX/PDF files | Supabase Storage `ds-documents` bucket |
 | Verified processing gateway, DOCX and private Gotenberg/LibreOffice | Render Free Docker service |
@@ -16,19 +16,19 @@ No PC backend, tunnel, SQLite database, persistent server disk, or purchased dom
 
 ## Supported in this version
 
-Verified sign-in, organization creation, invitations, roles, private document upload/download/deletion, and the browser DOCX editor are available. Uploads accept DOCX/PDF files up to 4 MB. Download edits from the browser editor, then upload the result to the organization's Documents page. Uploads are stored as supplied; uploads do not automatically trigger conversion or malware scanning.
+Verified sign-in opens a personal workspace with template sharing, private document uploads and downloads, and the browser DOCX editor. Uploads accept DOCX/PDF files up to 4 MB. Download edits from the browser editor, then upload the result to the workspace Activity page. Uploads are stored as supplied; uploads do not automatically trigger conversion or malware scanning.
 
-DOCX generation, template processing, and PDF conversion can be enabled with the Render processing profile below. The Pages API verifies authorization before forwarding processing requests to the configured Render gateway, which independently checks identity and current organization membership. Without a configured processor, these endpoints return 501 after authorization.
+DOCX generation, template processing, and PDF conversion can be enabled with the Render processing profile below. The Pages API verifies authorization before forwarding processing requests to the configured Render gateway, which independently checks identity and access to the verified account’s workspace. Without a configured processor, these endpoints return 501 after authorization.
 
 ## Free limits
 
-Supabase currently includes 1 GB file storage and a 500 MB Postgres database on its Free plan. The application's Storage reservations are capped at **768 MiB across all organizations**, with **256 MiB per organization**, leaving headroom below the file allowance. Every pending upload reserves 16 MiB; completion releases the unused reservation. Metadata and free request/egress allowances still need monitoring. No paid plan is enabled by this deployment.
+Supabase currently includes 1 GB file storage and a 500 MB Postgres database on its Free plan. The application's Storage reservations are capped at **768 MiB across all workspaces**, with **256 MiB per workspace**, leaving headroom below the file allowance. Every pending upload reserves 16 MiB; completion releases the unused reservation. Metadata and free request/egress allowances still need monitoring. No paid plan is enabled by this deployment.
 
-Objects use immutable organization/UUID paths. RLS checks current verified membership for reads; only owners/admins/operators can write, and operators can delete only their own files. Viewer downloads are allowed. Uploaded file checksums are verified before downloads. A two-step deletion removes Storage bytes before metadata; interrupted deletions can be retried. Expired uploads appear as failed records and can be deleted to reclaim quota. Only administrators may change the internal project budget.
+Objects use immutable workspace/UUID paths. RLS verifies ownership for personal documents and grants the invited account temporary access to the source template while saving its independent copy. Legacy organization records and private objects stay in their original partitions. Uploaded file checksums are verified before downloads. A two-step deletion removes Storage bytes before metadata; interrupted deletions can be retried. Expired uploads appear as failed records and can be deleted to reclaim quota. Only administrators may change the internal project budget.
 
 ## Deploy
 
-1. Apply the migrations in `supabase/migrations` in order, or install `supabase/tenant-access.sql` then `supabase/document-storage.sql` on a fresh Supabase instance. Use the canonical SQL files only for fresh installs, not over an existing schema. No users or organizations are seeded.
+1. Apply the Supabase migrations in order for a fresh database. For the current deployment, verify the personal-workspace migration is registered in Supabase before updating Render and Pages. Users’ private partitions are created on first verified sign-in.
 2. Configure the root `.env` locally, or the Cloudflare project build variables:
 
    ```text
@@ -37,7 +37,7 @@ Objects use immutable organization/UUID paths. RLS checks current verified membe
    VITE_SUPABASE_PUBLISHABLE_KEY=sb_publishable_...
    ```
 
-   The publishable key is intentionally public. No Supabase secret/service-role key or processing-service secret belongs in Pages. The Pages build forces path routing. Processing controls require `PUBLIC_PROCESSOR_ENABLED=true`; the API separately requires the runtime `PROCESSOR_ORIGIN` binding. `wrangler.jsonc` enables Node compatibility for the gateway's Buffer/crypto primitives; no Node server runs in Pages.
+   The publishable key is intentionally public. No Supabase secret/service-role key or processing-service secret belongs in Pages. Processing controls require `PUBLIC_PROCESSOR_ENABLED=true`; the API separately requires the runtime `PROCESSOR_ORIGIN` binding. `wrangler.jsonc` enables Node compatibility for the gateway's Buffer/crypto primitives; no Node server runs in Pages.
 3. Build and publish:
 
    ```sh
@@ -48,13 +48,13 @@ Objects use immutable organization/UUID paths. RLS checks current verified membe
    ```
 
 4. For Git-connected builds, use repository root, build command `npm run build:pages`, output directory `frontend/dist`, and Node 24+. Push the new source/configuration files before relying on automatic Git builds.
-5. Set Supabase Auth's Site URL and confirmation redirect allowlist to the actual Pages origin. Public registration requires email verification.
+5. Set Supabase Auth's Site URL and confirmation redirect allowlist to the actual Pages origin. Use `https://docuscriptor.pages.dev/?view=workspace` for confirmation. Public registration requires email verification.
 
 `BACKEND_ORIGIN` is no longer used. Shut down the old quick tunnel and preview containers after publishing. The frontend and API should keep working with Docker stopped.
 
 ## Verification
 
-`npm run check` tests identity, membership, serverless routes, cloud persistence requests, processing-service regressions, and the production frontend build. CI separately tests RLS, quota reservations, private object access and deletion ordering in disposable PostgreSQL, and builds the Pages Worker. Test identities exist only in isolated fixtures and SQL transactions that roll back.
+`npm run check` tests identity, account isolation, template sharing, serverless routes, cloud persistence requests, processing-service regressions, and the production frontend build. CI separately tests RLS, quota reservations, private object access and deletion ordering in disposable PostgreSQL, and builds the Pages Worker. Test identities exist only in isolated fixtures and SQL transactions that roll back.
 
 References: [Supabase pricing](https://supabase.com/pricing), [Storage access control](https://supabase.com/docs/guides/storage/security/access-control), [Pages Functions pricing](https://developers.cloudflare.com/pages/functions/pricing/).
 
@@ -69,7 +69,7 @@ Configure the Render gateway with `SUPABASE_URL`, `SUPABASE_PUBLISHABLE_KEY`, `A
 After the Render service is healthy:
 
 1. Set `PROCESSOR_ORIGIN=https://<actual-service>.onrender.com` as a **Pages runtime variable**.
-2. Rebuild with `PUBLIC_PROCESSOR_ENABLED=true PUBLIC_APP_ORIGIN=https://docuscriptor.pages.dev npm run build:pages`, then publish Pages. The client retains uploads as well as generation/conversion. Both gateways verify identity, organization scope and role; the renderer remains private.
+2. Rebuild with `PUBLIC_PROCESSOR_ENABLED=true PUBLIC_APP_ORIGIN=https://docuscriptor.pages.dev npm run build:pages`, then publish Pages. The client retains uploads as well as generation/conversion. Both gateways verify identity and personal workspace access; the renderer remains private.
 3. Deploy the free scheduled health Worker with `PROCESSOR_ORIGIN=https://<actual-service>.onrender.com npm run deploy:processing-health`.
 
 The scheduled Worker sends only an unauthenticated GET to the public gateway health endpoint. It sends no user credentials, documents or conversion requests. Cron `*/14 * * * *` runs at UTC minutes 0, 14, 28, 42 and 56 (the hour boundary creates a four-minute gap). This targets gaps of at most fourteen minutes; actual scheduler delays can still let Render sleep. Render's own readiness probes do not replace this inbound request. Keeping a service active consumes its included free instance hours.

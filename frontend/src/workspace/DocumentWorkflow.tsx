@@ -3,7 +3,7 @@ import { ArrowRight, CheckCircle2, Download, FileText, LoaderCircle, UploadCloud
 import type { WorkspaceIdentity } from '../auth/supabase-auth'
 import { download } from '../shared/download'
 import { encode } from './api'
-import { useTenantApi } from './TenantContext'
+import { useAccountApi } from './AccountContext'
 import type { Template } from './starter-templates'
 
 const maxFileSize = 4 * 1024 * 1024
@@ -51,7 +51,7 @@ export function DocumentWorkflow({ kind, identity, selected, templates, onComple
   templates: Template[]
   onComplete: () => void
 }) {
-  const { api, downloadSaved } = useTenantApi()
+  const { api, downloadSaved } = useAccountApi()
   const [source, setSource] = useState<string>(selected?.id ?? 'upload')
   const [file, setFile] = useState<File | null>(null)
   const [error, setError] = useState('')

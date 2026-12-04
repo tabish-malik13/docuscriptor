@@ -2,6 +2,8 @@
 
 A proprietary document workspace using self-hostable open-source components. The hosted version runs on Cloudflare Pages, Supabase and Render Free, with no PC backend or SQLite runtime. See [project rules](AGENTS.md), [deployment guide](docs/deployment.md), and [third-party notices](THIRD_PARTY_NOTICES.md).
 
+Sign in to open your personal workspace. In **Templates**, select **Share** beside a saved Word template. Create an invitation for the recipient’s email and use **Email invitation** to open a prepared message in your mail app. The recipient signs in with that verified email and saves an independent copy. Legacy organization files remain in Supabase in their original partitions.
+
 **Live:** https://docuscriptor.pages.dev
 
 ## Hosted workspace
@@ -39,7 +41,7 @@ Open http://127.0.0.1:5173/editor.html. The editor needs no backend. The old tem
 
 ## Optional processing services
 
-The Render profile runs the DOCX/PDF services and Gotenberg in one free container with private loopback listeners. A separate Cloudflare Cron Worker requests its health endpoint at intervals of at most fourteen minutes, subject to scheduler delays. See the deployment guide for the exact schedule and free-tier limits. Identity, document generation and conversion remain separately deployable. The web app uses a gateway for document operations; processing services use private Docker networks. The gateway verifies identity, membership and role before issuing service-specific HMAC assertions bound to the user, organization, payload and expiry. The PDF renderer additionally requires Basic authentication.
+The Render profile runs the DOCX/PDF services and Gotenberg in one free container with private loopback listeners. A separate Cloudflare Cron Worker requests its health endpoint at intervals of at most fourteen minutes, subject to scheduler delays. See the deployment guide for the exact schedule and free-tier limits. Identity, document generation and conversion remain separately deployable. The web app uses a gateway for document operations; processing services use private Docker networks. The gateway verifies the caller before issuing service-specific HMAC assertions bound to the user, workspace, payload and expiry. The PDF renderer additionally requires Basic authentication.
 
 The optional Compose stack requires three distinct server secrets (`DOCX_SERVICE_SECRET`, `PDF_SERVICE_SECRET`, `GOTENBERG_PASSWORD`) and the configured Supabase schema. These secrets must never be uploaded to Pages. `docker compose up --build -d` runs the optional stack; `npm run dev` runs the optional native services and Vite. These commands are unnecessary for the live cloud-only release. The normal gateway now uses Supabase persistence; the historical SQLite adapter remains only to verify regression fixtures, and is not used in production.
 

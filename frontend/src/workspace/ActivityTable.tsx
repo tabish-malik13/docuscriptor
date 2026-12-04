@@ -1,11 +1,11 @@
 import { processingEnabled } from './features'
 import { useState } from 'react'
 import { ArrowDownToLine, Clock3, FileText, Trash2 } from 'lucide-react'
-import { useTenantApi } from './TenantContext'
+import { useAccountApi } from './AccountContext'
 import type { Activity } from './activity'
 
-export function ActivityTable({ items, onChange, currentUserId }: { items: Activity[]; onChange?: () => void; currentUserId?: string }) {
-  const { api, downloadSaved, tenant } = useTenantApi()
+export function ActivityTable({ items, onChange }: { items: Activity[]; onChange?: () => void }) {
+  const { api, downloadSaved } = useAccountApi()
   const [busy, setBusy] = useState<string | null>(null)
   const [error, setError] = useState('')
   async function act(item: Activity, remove = false) {
@@ -19,7 +19,7 @@ export function ActivityTable({ items, onChange, currentUserId }: { items: Activ
     finally { setBusy(null) }
   }
   if (!items.length) return <div className="empty-state"><span className="icon-chip violet"><Clock3 size={21} /></span>
-    <div><strong>{processingEnabled ? 'No activity yet' : 'No documents yet'}</strong><p>{processingEnabled ? 'Your document jobs and saved downloads will appear here.' : 'Upload a DOCX or PDF to share it with your organization.'}</p></div>
+    <div><strong>{processingEnabled ? 'No activity yet' : 'No documents yet'}</strong><p>{processingEnabled ? 'Your document jobs and saved downloads will appear here.' : 'Upload a DOCX or PDF to save it in your workspace.'}</p></div>
   </div>
   return <>
     {error && <p className="error-box" role="alert">{error}</p>}
@@ -32,7 +32,7 @@ export function ActivityTable({ items, onChange, currentUserId }: { items: Activ
         <td className="date-cell">{new Intl.DateTimeFormat(undefined, { dateStyle: 'medium', timeStyle: 'short' }).format(new Date(item.when))}</td>
         <td><div className="row-actions">
           {item.status === 'ready' && <button className="icon-button" disabled={busy !== null} aria-label={'Download ' + item.name} onClick={() => { void act(item) }}><ArrowDownToLine size={17} /></button>}
-          {onChange && item.status !== 'processing' && (item.createdBy === currentUserId || tenant.role === 'owner' || tenant.role === 'admin') && <button className="icon-button" disabled={busy !== null} aria-label={'Delete ' + item.name} onClick={() => { void act(item, true) }}><Trash2 size={16} /></button>}
+          {onChange && item.status !== 'processing' && <button className="icon-button" disabled={busy !== null} aria-label={'Delete ' + item.name} onClick={() => { void act(item, true) }}><Trash2 size={16} /></button>}
         </div></td>
       </tr>)}</tbody></table></div>
   </>
